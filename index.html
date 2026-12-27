@@ -1,0 +1,1476 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>AuraMusic — Dual-Source Music Player</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <!-- Font Awesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            surface: '#0d0d12',
+            card: '#16161e',
+            cardHover: '#1f1f2b',
+            accent: '#1db954',
+            accentBright: '#1ed760',
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    * {
+      -webkit-tap-highlight-color: transparent;
+      box-sizing: border-box;
+    }
+
+    body {
+      background-color: #0d0d12;
+      color: #f4f4f6;
+      font-family: 'Inter', sans-serif;
+      overscroll-behavior-y: none;
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.14);
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(255, 255, 255, 0.28);
+    }
+
+    /* Glassmorphism Utilities */
+    .glass {
+      background: rgba(22, 22, 30, 0.78);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .glass-heavy {
+      background: rgba(13, 13, 18, 0.94);
+      backdrop-filter: blur(28px);
+      -webkit-backdrop-filter: blur(28px);
+    }
+
+    /* Custom Range Sliders */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.18);
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 14px;
+      width: 14px;
+      border-radius: 50%;
+      background: #1ed760;
+      margin-top: -4.5px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+      transition: transform 0.15s ease;
+    }
+    input[type="range"]:active::-webkit-slider-thumb {
+      transform: scale(1.25);
+    }
+
+    /* Animated Equalizer Bars */
+    @keyframes eqBounce {
+      0%, 100% { height: 22%; }
+      50% { height: 95%; }
+    }
+    .eq-bar {
+      width: 3px;
+      border-radius: 999px;
+      background: #1ed760;
+      height: 22%;
+      transition: height 0.2s ease;
+    }
+    .playing .eq-bar:nth-child(1) {
+      animation: eqBounce 0.75s ease-in-out infinite;
+    }
+    .playing .eq-bar:nth-child(2) {
+      animation: eqBounce 0.55s ease-in-out 0.15s infinite;
+    }
+    .playing .eq-bar:nth-child(3) {
+      animation: eqBounce 0.85s ease-in-out 0.3s infinite;
+    }
+    .playing .eq-bar:nth-child(4) {
+      animation: eqBounce 0.65s ease-in-out 0.1s infinite;
+    }
+
+    /* Safe Area Padding for iPhone */
+    .pb-safe {
+      padding-bottom: max(1rem, env(safe-area-inset-bottom));
+    }
+
+    /* Smooth slide-up for Now Playing Overlay */
+    #nowPlayingModal {
+      transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
+    }
+    #nowPlayingModal.closed {
+      transform: translateY(100%);
+      opacity: 0;
+      pointer-events: none;
+    }
+    #nowPlayingModal.open {
+      transform: translateY(0);
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    /* Subtle Glow Animation for Album Art */
+    .cover-glow {
+      box-shadow: 0 20px 55px -12px rgba(29, 185, 84, 0.35);
+    }
+
+    /* Hide scrollbar for horizontal playlist pills */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col overflow-x-hidden selection:bg-emerald-500/30 selection:text-emerald-200">
+
+  <!-- Ambient Top Gradient Glow -->
+  <div class="fixed inset-x-0 top-0 h-80 bg-gradient-to-b from-emerald-900/25 via-surface/60 to-transparent pointer-events-none -z-10"></div>
+
+  <!-- Toast Notification Container -->
+  <div id="toastContainer" class="fixed top-4 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2 w-[90%] max-w-sm pointer-events-none"></div>
+
+  <!-- Hidden Local Audio Element -->
+  <audio id="localAudio" preload="metadata"></audio>
+
+  <!-- Main App Wrapper -->
+  <div class="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-4 pb-36 flex flex-col gap-5">
+
+    <!-- Header -->
+    <header class="flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-400 to-emerald-700 flex items-center justify-center shadow-lg shadow-emerald-900/40">
+          <i class="fa-solid fa-wave-square text-black text-lg"></i>
+        </div>
+        <div>
+          <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight leading-none">
+            Aura<span class="text-emerald-400">Music</span>
+          </h1>
+          <p class="text-[11px] sm:text-xs text-zinc-400 mt-0.5">Local Files & YouTube Sync</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="openAddModalBtn"
+          class="flex items-center gap-2 px-4 py-2.5 rounded-full bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-black font-semibold text-sm transition shadow-lg shadow-emerald-900/30">
+          <i class="fa-solid fa-plus"></i>
+          <span class="hidden sm:inline">Add Music</span>
+          <span class="sm:hidden">Add</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Search Bar -->
+    <div class="relative">
+      <i class="fa-solid fa-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-zinc-400 text-sm"></i>
+      <input
+        id="searchInput"
+        type="text"
+        placeholder="Search songs, artists, or playlists..."
+        class="w-full pl-11 pr-10 py-3 rounded-2xl glass text-sm text-white placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 transition"
+      />
+      <button id="clearSearchBtn" class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white p-1">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+    </div>
+
+    <!-- Playlist Tabs / Pills -->
+    <section class="flex flex-col gap-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Playlists</h2>
+        <button id="newPlaylistBtn" class="text-xs font-medium text-emerald-400 hover:text-emerald-300 flex items-center gap-1.5 px-2.5 py-1 rounded-full hover:bg-emerald-500/10 transition">
+          <i class="fa-solid fa-folder-plus"></i> New Playlist
+        </button>
+      </div>
+      <div id="playlistPills" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+        <!-- Rendered dynamically -->
+      </div>
+    </section>
+
+    <!-- Active Playlist Summary Card -->
+    <section class="glass rounded-3xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div class="flex items-center gap-4 min-w-0">
+        <div id="activePlaylistIcon" class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-emerald-500/30 to-teal-700/30 border border-emerald-500/20 flex items-center justify-center shrink-0">
+          <i class="fa-solid fa-music text-emerald-400 text-2xl"></i>
+        </div>
+        <div class="min-w-0">
+          <h3 id="activePlaylistTitle" class="text-lg sm:text-xl font-bold truncate">All Songs</h3>
+          <p id="activePlaylistMeta" class="text-xs sm:text-sm text-zinc-400">0 tracks</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="deletePlaylistBtn" class="hidden px-3.5 py-2.5 rounded-full glass hover:bg-red-500/20 text-zinc-300 hover:text-red-400 text-xs font-medium transition">
+          <i class="fa-solid fa-trash-can mr-1"></i> Delete
+        </button>
+        <button id="shufflePlayBtn" class="flex-1 sm:flex-none px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/15 active:scale-95 text-white font-semibold text-sm flex items-center justify-center gap-2 transition">
+          <i class="fa-solid fa-shuffle text-emerald-400"></i> Shuffle Play
+        </button>
+      </div>
+    </section>
+
+    <!-- Track List Section -->
+    <section class="flex flex-col gap-2">
+      <div class="flex items-center justify-between px-2">
+        <span class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Tracks</span>
+        <span class="text-[11px] text-zinc-500 flex items-center gap-3">
+          <span><i class="fa-brands fa-youtube text-red-500 mr-1"></i>YT Sync</span>
+          <span><i class="fa-solid fa-hard-drive text-emerald-400 mr-1"></i>Local</span>
+        </span>
+      </div>
+
+      <!-- Empty State -->
+      <div id="emptyState" class="hidden glass rounded-3xl p-8 text-center flex flex-col items-center justify-center gap-4 my-2">
+        <div class="w-16 h-16 rounded-full bg-white/5 flex items-center justify-center">
+          <i class="fa-solid fa-headphones text-3xl text-emerald-400/80"></i>
+        </div>
+        <div class="max-w-xs">
+          <h4 class="font-bold text-base mb-1">No songs here yet</h4>
+          <p class="text-xs text-zinc-400 leading-relaxed">
+            Upload MP3/WAV/M4A files from your phone or paste any YouTube link to start building your library.
+          </p>
+        </div>
+        <button onclick="openAddModal()" class="px-5 py-2.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-black font-semibold text-sm transition">
+          <i class="fa-solid fa-plus mr-1.5"></i> Add Your First Track
+        </button>
+      </div>
+
+      <!-- Track List Items -->
+      <div id="trackList" class="flex flex-col gap-2">
+        <!-- Rendered dynamically -->
+      </div>
+    </section>
+
+  </div>
+
+  <!-- Bottom Persistent Mini-Player Bar -->
+  <div id="miniPlayer" class="fixed inset-x-0 bottom-0 z-40 px-3 sm:px-4 pb-safe pointer-events-none">
+    <div class="max-w-5xl mx-auto pointer-events-auto glass rounded-2xl p-2.5 sm:p-3 shadow-2xl border border-white/10 flex flex-col gap-1.5">
+      <!-- Thin Progress Line -->
+      <div class="w-full h-1 bg-white/10 rounded-full overflow-hidden">
+        <div id="miniProgressBar" class="h-full bg-emerald-400 w-0 transition-all duration-150"></div>
+      </div>
+
+      <div class="flex items-center justify-between gap-3">
+        <!-- Track Info (Click to expand) -->
+        <div id="expandPlayerTrigger" class="flex items-center gap-3 min-w-0 flex-1 cursor-pointer group">
+          <div id="miniCover" class="w-11 h-11 rounded-xl bg-zinc-800 overflow-hidden shrink-0 flex items-center justify-center relative">
+            <i class="fa-solid fa-music text-zinc-500"></i>
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2">
+              <p id="miniTitle" class="text-sm font-semibold truncate group-hover:text-emerald-400 transition">Select a track</p>
+              <span id="miniSourceBadge" class="hidden text-[9px] font-bold px-1.5 py-0.5 rounded bg-white/10 text-zinc-300 uppercase shrink-0"></span>
+            </div>
+            <p id="miniArtist" class="text-xs text-zinc-400 truncate">AuraMusic Player</p>
+          </div>
+        </div>
+
+        <!-- Mini Equalizer + Controls -->
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div id="miniEq" class="hidden sm:flex items-end gap-[3px] h-4 mr-1">
+            <span class="eq-bar"></span>
+            <span class="eq-bar"></span>
+            <span class="eq-bar"></span>
+          </div>
+          <button id="miniFavBtn" class="p-2.5 text-zinc-400 hover:text-emerald-400 transition active:scale-90" title="Favorite">
+            <i class="fa-regular fa-heart text-base"></i>
+          </button>
+          <button id="miniPlayBtn" class="w-10 h-10 rounded-full bg-white text-black hover:scale-105 active:scale-95 flex items-center justify-center transition shadow">
+            <i class="fa-solid fa-play text-sm ml-0.5"></i>
+          </button>
+          <button id="miniNextBtn" class="hidden sm:flex p-2.5 text-zinc-300 hover:text-white transition active:scale-90" title="Next">
+            <i class="fa-solid fa-forward-step text-base"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Expanded Full-Screen Now Playing View -->
+  <div id="nowPlayingModal" class="closed fixed inset-0 z-50 glass-heavy flex flex-col justify-between px-5 sm:px-8 pt-5 pb-safe overflow-y-auto">
+    <!-- Ambient Backdrop -->
+    <div class="fixed inset-x-0 top-0 h-96 bg-gradient-to-b from-emerald-800/30 via-transparent to-transparent pointer-events-none -z-10"></div>
+
+    <!-- Top Bar -->
+    <div class="w-full max-w-md mx-auto flex items-center justify-between">
+      <button id="closeNowPlayingBtn" class="w-10 h-10 rounded-full bg-white/10 hover:bg-white/15 flex items-center justify-center text-white active:scale-90 transition">
+        <i class="fa-solid fa-chevron-down"></i>
+      </button>
+      <div class="text-center">
+        <p class="text-[10px] uppercase tracking-widest text-zinc-400 font-semibold">Now Playing</p>
+        <p id="npSourceLabel" class="text-xs text-emerald-400 font-medium">AuraMusic</p>
+      </div>
+      <button id="toggleVideoBtn" class="hidden px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-medium text-white flex items-center gap-1.5 transition">
+        <i class="fa-solid fa-video"></i> Video
+      </button>
+      <div id="npTopSpacer" class="w-10"></div>
+    </div>
+
+    <!-- Center Artwork / YouTube Video Container -->
+    <div class="w-full max-w-sm mx-auto my-5 flex flex-col items-center">
+      <div id="artworkWrapper" class="relative w-full aspect-square max-w-[300px] sm:max-w-[320px] rounded-3xl overflow-hidden bg-zinc-900 cover-glow border border-white/10 flex items-center justify-center">
+        <!-- Album Cover / Visualizer -->
+        <div id="npCoverArt" class="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-emerald-900/60 via-zinc-900 to-black">
+          <i class="fa-solid fa-compact-disc text-7xl text-emerald-400/80 mb-3"></i>
+          <div id="npLargeEq" class="flex items-end gap-1.5 h-8">
+            <span class="eq-bar !w-1.5"></span>
+            <span class="eq-bar !w-1.5"></span>
+            <span class="eq-bar !w-1.5"></span>
+            <span class="eq-bar !w-1.5"></span>
+          </div>
+        </div>
+
+        <!-- Embedded YouTube Player (Stays mounted so audio continues when toggled) -->
+        <div id="ytPlayerWrapper" class="absolute inset-0 w-full h-full opacity-0 pointer-events-none transition-opacity duration-300 bg-black">
+          <div id="ytPlayer" class="w-full h-full"></div>
+        </div>
+      </div>
+
+      <!-- Track Title & Favorite -->
+      <div class="w-full mt-6 flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <h2 id="npTitle" class="text-xl sm:text-2xl font-bold truncate">No Track Selected</h2>
+          <p id="npArtist" class="text-sm text-zinc-400 truncate mt-0.5">Add a song to start listening</p>
+        </div>
+        <button id="npFavBtn" class="p-3 rounded-full hover:bg-white/10 text-zinc-400 hover:text-emerald-400 transition active:scale-90 shrink-0">
+          <i class="fa-regular fa-heart text-2xl"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- Bottom Controls -->
+    <div class="w-full max-w-md mx-auto flex flex-col gap-5 mb-2">
+      <!-- Seek Bar -->
+      <div class="flex flex-col gap-1.5">
+        <input id="seekSlider" type="range" min="0" max="100" value="0" step="0.1" class="w-full" />
+        <div class="flex items-center justify-between text-[11px] font-medium text-zinc-400 tabular-nums">
+          <span id="currentTimeLabel">0:00</span>
+          <span id="durationLabel">0:00</span>
+        </div>
+      </div>
+
+      <!-- Main Playback Buttons -->
+      <div class="flex items-center justify-between">
+        <button id="shuffleBtn" class="p-3 text-zinc-400 hover:text-white transition active:scale-90" title="Shuffle">
+          <i class="fa-solid fa-shuffle text-lg"></i>
+        </button>
+        <button id="prevBtn" class="p-3 text-white hover:text-emerald-400 transition active:scale-90" title="Previous">
+          <i class="fa-solid fa-backward-step text-2xl"></i>
+        </button>
+        <button id="playPauseBtn" class="w-16 h-16 rounded-full bg-emerald-500 hover:bg-emerald-400 text-black flex items-center justify-center shadow-xl shadow-emerald-900/50 active:scale-95 transition">
+          <i class="fa-solid fa-play text-2xl ml-1"></i>
+        </button>
+        <button id="nextBtn" class="p-3 text-white hover:text-emerald-400 transition active:scale-90" title="Next">
+          <i class="fa-solid fa-forward-step text-2xl"></i>
+        </button>
+        <button id="repeatBtn" class="p-3 text-zinc-400 hover:text-white transition active:scale-90 relative" title="Repeat">
+          <i class="fa-solid fa-repeat text-lg"></i>
+          <span id="repeatOneBadge" class="hidden absolute top-1.5 right-1 text-[9px] font-bold bg-emerald-500 text-black w-3.5 h-3.5 rounded-full flex items-center justify-center">1</span>
+        </button>
+      </div>
+
+      <!-- Volume Slider -->
+      <div class="flex items-center gap-3 px-1">
+        <button id="muteBtn" class="text-zinc-400 hover:text-white w-6 text-center transition">
+          <i class="fa-solid fa-volume-high text-sm"></i>
+        </button>
+        <input id="volumeSlider" type="range" min="0" max="100" value="85" class="flex-1" />
+        <span id="volumeLabel" class="text-[11px] text-zinc-400 w-8 text-right tabular-nums">85%</span>
+      </div>
+
+      <!-- Add to Playlist Action -->
+      <div class="flex items-center justify-center gap-2">
+        <button id="npAddToPlaylistBtn" class="px-4 py-2 rounded-full bg-white/5 hover:bg-white/10 text-xs font-medium text-zinc-300 flex items-center gap-2 transition">
+          <i class="fa-solid fa-list-ul text-emerald-400"></i> Manage Playlist
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Music Modal (Local Files / YouTube Sync) -->
+  <div id="addMusicModal" class="hidden fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="w-full max-w-md glass-heavy border border-white/10 rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 pb-safe flex flex-col gap-5 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg font-bold">Add Music</h3>
+        <button id="closeAddModalBtn" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-zinc-300">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <!-- Source Tabs -->
+      <div class="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-white/5">
+        <button id="tabYouTube" class="py-2.5 rounded-xl text-sm font-semibold bg-emerald-500 text-black transition flex items-center justify-center gap-2">
+          <i class="fa-brands fa-youtube"></i> YouTube Sync
+        </button>
+        <button id="tabLocal" class="py-2.5 rounded-xl text-sm font-semibold text-zinc-300 hover:text-white transition flex items-center justify-center gap-2">
+          <i class="fa-solid fa-file-audio"></i> Local Audio
+        </button>
+      </div>
+
+      <!-- YouTube Form -->
+      <form id="youtubeForm" class="flex flex-col gap-3.5">
+        <div>
+          <label class="text-xs font-medium text-zinc-400 block mb-1.5">YouTube Link or Video ID *</label>
+          <input id="ytUrlInput" type="text" required placeholder="https://youtu.be/... or dQw4w9WgXcQ"
+            class="w-full px-3.5 py-3 rounded-xl bg-white/5 border border-white/10 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500" />
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="text-xs font-medium text-zinc-400 block mb-1.5">Song Title *</label>
+            <input id="ytTitleInput" type="text" required placeholder="e.g., Lo-Fi Chill"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div>
+            <label class="text-xs font-medium text-zinc-400 block mb-1.5">Artist</label>
+            <input id="ytArtistInput" type="text" placeholder="e.g., YouTube Artist"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500" />
+          </div>
+        </div>
+        <p class="text-[11px] text-zinc-400 bg-white/5 rounded-xl p-2.5 leading-relaxed">
+          <i class="fa-solid fa-shield-halved text-emerald-400 mr-1"></i>
+          Uses clean <code class="text-emerald-300">youtube-nocookie.com</code> embed playback synced directly to your playlist. Saved locally in your browser.
+        </p>
+        <button type="submit" class="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-sm transition active:scale-[0.98]">
+          Add YouTube Track
+        </button>
+      </form>
+
+      <!-- Local Audio Upload Form -->
+      <div id="localForm" class="hidden flex flex-col gap-4">
+        <label class="border-2 border-dashed border-white/15 hover:border-emerald-500/60 rounded-2xl p-8 text-center cursor-pointer transition flex flex-col items-center justify-center gap-3 bg-white/[0.02]">
+          <input id="localFileInput" type="file" accept="audio/mpeg,audio/wav,audio/mp4,audio/x-m4a,audio/*" multiple class="hidden" />
+          <div class="w-12 h-12 rounded-2xl bg-emerald-500/15 flex items-center justify-center">
+            <i class="fa-solid fa-cloud-arrow-up text-2xl text-emerald-400"></i>
+          </div>
+          <div>
+            <p class="text-sm font-semibold text-white">Tap to choose audio files</p>
+            <p class="text-xs text-zinc-400 mt-1">Supports MP3, WAV, M4A, OGG (multiple allowed)</p>
+          </div>
+        </label>
+        <p class="text-[11px] text-zinc-400 text-center">
+          <i class="fa-solid fa-circle-info text-emerald-400 mr-1"></i>
+          Local files play offline in this session directly from your device memory.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create Playlist Modal -->
+  <div id="newPlaylistModal" class="hidden fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-sm glass-heavy border border-white/10 rounded-3xl p-5 flex flex-col gap-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg font-bold">New Playlist</h3>
+        <button id="closePlaylistModalBtn" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-zinc-300">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <form id="createPlaylistForm" class="flex flex-col gap-3">
+        <input id="playlistNameInput" type="text" required maxlength="32" placeholder="e.g., Late Night Drives"
+          class="w-full px-3.5 py-3 rounded-xl bg-white/5 border border-white/10 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500" />
+        <button type="submit" class="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-sm transition">
+          Create Playlist
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Assign Track to Playlist Modal -->
+  <div id="assignPlaylistModal" class="hidden fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-sm glass-heavy border border-white/10 rounded-3xl p-5 flex flex-col gap-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold truncate pr-2" id="assignModalTitle">Add to Playlist</h3>
+        <button id="closeAssignModalBtn" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-zinc-300">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div id="assignPlaylistList" class="flex flex-col gap-2 max-h-60 overflow-y-auto">
+        <!-- Rendered dynamically -->
+      </div>
+    </div>
+  </div>
+
+  <!-- YouTube IFrame API Script -->
+  <script src="https://www.youtube.com/iframe_api"></script>
+
+  <script>
+    /**********************************************************************
+     * AuraMusic — Dual-Source Music Player Application Logic
+     * Supports:
+     *   1. Local Audio Files (HTML5 Audio API + Object URLs)
+     *   2. YouTube Sync Playback (YouTube IFrame API via youtube-nocookie)
+     *   3. Persistent Playlists & Favorites (localStorage)
+     **********************************************************************/
+
+    const STORAGE_KEY_TRACKS = 'auramusic_tracks_v1';
+    const STORAGE_KEY_PLAYLISTS = 'auramusic_playlists_v1';
+    const STORAGE_KEY_VOLUME = 'auramusic_volume_v1';
+
+    // Pre-loaded sample YouTube tracks (royalty-free / ambient demo streams)
+    const DEFAULT_TRACKS = [
+      {
+        id: 'yt_demo_1',
+        title: 'Lofi Hip Hop Radio (Beats to Relax)',
+        artist: 'Lofi Girl • Demo',
+        source: 'youtube',
+        youtubeId: 'jfKfPfyJRdk',
+        thumbnail: 'https://i.ytimg.com/vi/jfKfPfyJRdk/hqdefault.jpg',
+        favorite: true,
+        playlists: ['chill'],
+        addedAt: Date.now() - 3000,
+      },
+      {
+        id: 'yt_demo_2',
+        title: 'Midnight Ambient Synthwave',
+        artist: 'Royalty-Free Demo',
+        source: 'youtube',
+        youtubeId: '4xDzrJKXOOY',
+        thumbnail: 'https://i.ytimg.com/vi/4xDzrJKXOOY/hqdefault.jpg',
+        favorite: false,
+        playlists: ['chill'],
+        addedAt: Date.now() - 2000,
+      },
+    ];
+
+    const DEFAULT_PLAYLISTS = [
+      { id: 'chill', name: 'Chill Vibes' },
+    ];
+
+    // App State
+    let tracks = [];
+    let playlists = [];
+    let activePlaylistId = 'all'; // 'all' | 'favorites' | custom playlist id
+    let searchQuery = '';
+    let currentTrackId = null;
+    let isPlaying = false;
+    let isShuffle = false;
+    let repeatMode = 'off'; // 'off' | 'all' | 'one'
+    let showVideoPreview = false;
+    let volume = 85;
+    let isMuted = false;
+    let isSeeking = false;
+    let assignTargetTrackId = null;
+
+    // YouTube Player State
+    let ytPlayer = null;
+    let ytReady = false;
+    let pendingYtId = null;
+    let ytProgressInterval = null;
+
+    // DOM Elements
+    const audioEl = document.getElementById('localAudio');
+    const trackListEl = document.getElementById('trackList');
+    const emptyStateEl = document.getElementById('emptyState');
+    const playlistPillsEl = document.getElementById('playlistPills');
+    const activePlaylistTitleEl = document.getElementById('activePlaylistTitle');
+    const activePlaylistMetaEl = document.getElementById('activePlaylistMeta');
+    const deletePlaylistBtn = document.getElementById('deletePlaylistBtn');
+    const searchInput = document.getElementById('searchInput');
+    const clearSearchBtn = document.getElementById('clearSearchBtn');
+
+    // Mini Player Elements
+    const miniCover = document.getElementById('miniCover');
+    const miniTitle = document.getElementById('miniTitle');
+    const miniArtist = document.getElementById('miniArtist');
+    const miniSourceBadge = document.getElementById('miniSourceBadge');
+    const miniFavBtn = document.getElementById('miniFavBtn');
+    const miniPlayBtn = document.getElementById('miniPlayBtn');
+    const miniNextBtn = document.getElementById('miniNextBtn');
+    const miniProgressBar = document.getElementById('miniProgressBar');
+    const miniEq = document.getElementById('miniEq');
+
+    // Now Playing Modal Elements
+    const nowPlayingModal = document.getElementById('nowPlayingModal');
+    const npTitle = document.getElementById('npTitle');
+    const npArtist = document.getElementById('npArtist');
+    const npSourceLabel = document.getElementById('npSourceLabel');
+    const npCoverArt = document.getElementById('npCoverArt');
+    const npLargeEq = document.getElementById('npLargeEq');
+    const npFavBtn = document.getElementById('npFavBtn');
+    const playPauseBtn = document.getElementById('playPauseBtn');
+    const prevBtn = document.getElementById('prevBtn');
+    const nextBtn = document.getElementById('nextBtn');
+    const shuffleBtn = document.getElementById('shuffleBtn');
+    const repeatBtn = document.getElementById('repeatBtn');
+    const repeatOneBadge = document.getElementById('repeatOneBadge');
+    const seekSlider = document.getElementById('seekSlider');
+    const currentTimeLabel = document.getElementById('currentTimeLabel');
+    const durationLabel = document.getElementById('durationLabel');
+    const volumeSlider = document.getElementById('volumeSlider');
+    const volumeLabel = document.getElementById('volumeLabel');
+    const muteBtn = document.getElementById('muteBtn');
+    const toggleVideoBtn = document.getElementById('toggleVideoBtn');
+    const npTopSpacer = document.getElementById('npTopSpacer');
+    const ytPlayerWrapper = document.getElementById('ytPlayerWrapper');
+
+    // ---------------- Utilities ----------------
+
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      const colorClass = type === 'error'
+        ? 'border-red-500/40 bg-red-950/90 text-red-200'
+        : 'border-emerald-500/40 bg-zinc-900/95 text-white';
+      toast.className = `px-4 py-3 rounded-2xl border ${colorClass} text-xs font-medium shadow-xl backdrop-blur-md flex items-center gap-2.5 transition-all duration-300 opacity-0 -translate-y-2`;
+      toast.innerHTML = `<i class="fa-solid ${type === 'error' ? 'fa-circle-exclamation text-red-400' : 'fa-circle-check text-emerald-400'}"></i><span>${message}</span>`;
+      container.appendChild(toast);
+
+      requestAnimationFrame(() => {
+        toast.classList.remove('opacity-0', '-translate-y-2');
+      });
+      setTimeout(() => {
+        toast.classList.add('opacity-0', '-translate-y-2');
+        setTimeout(() => toast.remove(), 300);
+      }, 2800);
+    }
+
+    function formatTime(seconds) {
+      if (!seconds || isNaN(seconds) || !isFinite(seconds)) return '0:00';
+      const mins = Math.floor(seconds / 60);
+      const secs = Math.floor(seconds % 60);
+      return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+    }
+
+    function extractYouTubeId(input) {
+      const trimmed = (input || '').trim();
+      if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed;
+      try {
+        const url = new URL(trimmed);
+        if (url.hostname.includes('youtu.be')) {
+          return url.pathname.replace('/', '').slice(0, 11);
+        }
+        if (url.searchParams.get('v')) {
+          return url.searchParams.get('v').slice(0, 11);
+        }
+        const parts = url.pathname.split('/');
+        const embedIdx = parts.findIndex(p => p === 'embed' || p === 'shorts' || p === 'live');
+        if (embedIdx !== -1 && parts[embedIdx + 1]) {
+          return parts[embedIdx + 1].slice(0, 11);
+        }
+      } catch (e) {
+        const match = trimmed.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([a-zA-Z0-9_-]{11})/);
+        if (match) return match[1];
+      }
+      return null;
+    }
+
+    function escapeHtml(str) {
+      const div = document.createElement('div');
+      div.textContent = str;
+      return div.innerHTML;
+    }
+
+    // ---------------- Persistence ----------------
+
+    function loadData() {
+      try {
+        const savedTracks = JSON.parse(localStorage.getItem(STORAGE_KEY_TRACKS));
+        tracks = Array.isArray(savedTracks) && savedTracks.length > 0 ? savedTracks : [...DEFAULT_TRACKS];
+      } catch {
+        tracks = [...DEFAULT_TRACKS];
+      }
+
+      try {
+        const savedPlaylists = JSON.parse(localStorage.getItem(STORAGE_KEY_PLAYLISTS));
+        playlists = Array.isArray(savedPlaylists) ? savedPlaylists : [...DEFAULT_PLAYLISTS];
+      } catch {
+        playlists = [...DEFAULT_PLAYLISTS];
+      }
+
+      const savedVol = Number(localStorage.getItem(STORAGE_KEY_VOLUME));
+      if (!isNaN(savedVol) && savedVol >= 0 && savedVol <= 100 && localStorage.getItem(STORAGE_KEY_VOLUME) !== null) {
+        volume = savedVol;
+      }
+      applyVolume();
+    }
+
+    function saveData() {
+      try {
+        // Persist YouTube tracks only (local object URLs expire across reloads)
+        const persistableTracks = tracks.filter(t => t.source === 'youtube');
+        localStorage.setItem(STORAGE_KEY_TRACKS, JSON.stringify(persistableTracks));
+        localStorage.setItem(STORAGE_KEY_PLAYLISTS, JSON.stringify(playlists));
+      } catch (err) {
+        console.warn('Could not persist data:', err);
+      }
+    }
+
+    // ---------------- YouTube IFrame API ----------------
+
+    window.onYouTubeIframeAPIReady = function () {
+      ytPlayer = new YT.Player('ytPlayer', {
+        height: '100%',
+        width: '100%',
+        host: 'https://www.youtube-nocookie.com',
+        playerVars: {
+          autoplay: 0,
+          controls: 0,
+          rel: 0,
+          modestbranding: 1,
+          playsinline: 1,
+          fs: 0,
+        },
+        events: {
+          onReady: () => {
+            ytReady = true;
+            ytPlayer.setVolume(isMuted ? 0 : volume);
+            if (pendingYtId) {
+              ytPlayer.loadVideoById(pendingYtId);
+              pendingYtId = null;
+            }
+          },
+          onStateChange: (event) => {
+            const current = getCurrentTrack();
+            if (!current || current.source !== 'youtube') return;
+
+            if (event.data === YT.PlayerState.PLAYING) {
+              isPlaying = true;
+              updatePlaybackUI();
+              startYtProgressTimer();
+            } else if (event.data === YT.PlayerState.PAUSED) {
+              isPlaying = false;
+              updatePlaybackUI();
+              stopYtProgressTimer();
+            } else if (event.data === YT.PlayerState.ENDED) {
+              stopYtProgressTimer();
+              handleTrackEnded();
+            }
+          },
+          onError: () => {
+            showToast('This YouTube video cannot be embedded. Try another link.', 'error');
+            isPlaying = false;
+            updatePlaybackUI();
+          },
+        },
+      });
+    };
+
+    function startYtProgressTimer() {
+      stopYtProgressTimer();
+      ytProgressInterval = setInterval(() => {
+        if (!ytReady || !ytPlayer || isSeeking) return;
+        const current = getCurrentTrack();
+        if (!current || current.source !== 'youtube') return;
+        const cur = ytPlayer.getCurrentTime ? ytPlayer.getCurrentTime() : 0;
+        const dur = ytPlayer.getDuration ? ytPlayer.getDuration() : 0;
+        updateSeekUI(cur, dur);
+      }, 400);
+    }
+
+    function stopYtProgressTimer() {
+      if (ytProgressInterval) {
+        clearInterval(ytProgressInterval);
+        ytProgressInterval = null;
+      }
+    }
+
+    // ---------------- Audio & Playback Control ----------------
+
+    function getFilteredTracks() {
+      let list = [...tracks];
+      if (activePlaylistId === 'favorites') {
+        list = list.filter(t => t.favorite);
+      } else if (activePlaylistId !== 'all') {
+        list = list.filter(t => Array.isArray(t.playlists) && t.playlists.includes(activePlaylistId));
+      }
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        list = list.filter(t =>
+          t.title.toLowerCase().includes(q) ||
+          (t.artist || '').toLowerCase().includes(q)
+        );
+      }
+      return list;
+    }
+
+    function getCurrentTrack() {
+      return tracks.find(t => t.id === currentTrackId) || null;
+    }
+
+    function playTrack(trackId) {
+      const track = tracks.find(t => t.id === trackId);
+      if (!track) return;
+
+      currentTrackId = track.id;
+      showVideoPreview = false;
+      updateVideoVisibility();
+      updateSeekUI(0, 0);
+
+      if (track.source === 'local') {
+        // Stop YouTube if playing
+        stopYtProgressTimer();
+        if (ytReady && ytPlayer && ytPlayer.stopVideo) {
+          try { ytPlayer.stopVideo(); } catch {}
+        }
+        audioEl.src = track.blobUrl;
+        audioEl.volume = isMuted ? 0 : volume / 100;
+        audioEl.play().then(() => {
+          isPlaying = true;
+          updatePlaybackUI();
+        }).catch(() => {
+          showToast('Tap play to start local audio.', 'error');
+        });
+      } else if (track.source === 'youtube') {
+        // Pause local audio
+        audioEl.pause();
+        if (ytReady && ytPlayer && ytPlayer.loadVideoById) {
+          ytPlayer.setVolume(isMuted ? 0 : volume);
+          ytPlayer.loadVideoById(track.youtubeId);
+          isPlaying = true;
+        } else {
+          pendingYtId = track.youtubeId;
+          showToast('Loading YouTube player...');
+        }
+      }
+
+      renderTracks();
+      updatePlaybackUI();
+    }
+
+    function togglePlayPause() {
+      const track = getCurrentTrack();
+      if (!track) {
+        const list = getFilteredTracks();
+        if (list.length > 0) playTrack(list[0].id);
+        return;
+      }
+
+      if (track.source === 'local') {
+        if (audioEl.paused) {
+          audioEl.play();
+          isPlaying = true;
+        } else {
+          audioEl.pause();
+          isPlaying = false;
+        }
+        updatePlaybackUI();
+      } else {
+        if (!ytReady || !ytPlayer) {
+          showToast('YouTube player is still initializing...');
+          return;
+        }
+        const state = ytPlayer.getPlayerState();
+        if (state === YT.PlayerState.PLAYING) {
+          ytPlayer.pauseVideo();
+          isPlaying = false;
+        } else {
+          ytPlayer.playVideo();
+          isPlaying = true;
+        }
+        updatePlaybackUI();
+      }
+    }
+
+    function playNext() {
+      const list = getFilteredTracks();
+      const pool = list.length > 0 ? list : tracks;
+      if (pool.length === 0) return;
+
+      if (isShuffle && pool.length > 1) {
+        const candidates = pool.filter(t => t.id !== currentTrackId);
+        const pick = candidates[Math.floor(Math.random() * candidates.length)];
+        playTrack(pick.id);
+        return;
+      }
+
+      const idx = pool.findIndex(t => t.id === currentTrackId);
+      const nextIdx = (idx + 1) % pool.length;
+      playTrack(pool[nextIdx].id);
+    }
+
+    function playPrev() {
+      const list = getFilteredTracks();
+      const pool = list.length > 0 ? list : tracks;
+      if (pool.length === 0) return;
+
+      const idx = pool.findIndex(t => t.id === currentTrackId);
+      const prevIdx = idx <= 0 ? pool.length - 1 : idx - 1;
+      playTrack(pool[prevIdx].id);
+    }
+
+    function handleTrackEnded() {
+      if (repeatMode === 'one') {
+        playTrack(currentTrackId);
+        return;
+      }
+      const list = getFilteredTracks();
+      const pool = list.length > 0 ? list : tracks;
+      const idx = pool.findIndex(t => t.id === currentTrackId);
+      if (repeatMode === 'all' || isShuffle || idx < pool.length - 1) {
+        playNext();
+      } else {
+        isPlaying = false;
+        updatePlaybackUI();
+      }
+    }
+
+    function applyVolume() {
+      const effectiveVol = isMuted ? 0 : volume;
+      audioEl.volume = effectiveVol / 100;
+      if (ytReady && ytPlayer && ytPlayer.setVolume) {
+        try { ytPlayer.setVolume(effectiveVol); } catch {}
+      }
+      volumeSlider.value = effectiveVol;
+      volumeLabel.textContent = `${Math.round(effectiveVol)}%`;
+      muteBtn.innerHTML = effectiveVol === 0
+        ? '<i class="fa-solid fa-volume-xmark text-sm text-red-400"></i>'
+        : effectiveVol < 50
+          ? '<i class="fa-solid fa-volume-low text-sm"></i>'
+          : '<i class="fa-solid fa-volume-high text-sm"></i>';
+    }
+
+    // Local Audio Listeners
+    audioEl.addEventListener('timeupdate', () => {
+      const current = getCurrentTrack();
+      if (!current || current.source !== 'local' || isSeeking) return;
+      updateSeekUI(audioEl.currentTime, audioEl.duration);
+    });
+    audioEl.addEventListener('ended', handleTrackEnded);
+    audioEl.addEventListener('play', () => { isPlaying = true; updatePlaybackUI(); });
+    audioEl.addEventListener('pause', () => { isPlaying = false; updatePlaybackUI(); });
+
+    function updateSeekUI(current, duration) {
+      currentTimeLabel.textContent = formatTime(current);
+      durationLabel.textContent = formatTime(duration);
+      const pct = duration > 0 ? Math.min(100, (current / duration) * 100) : 0;
+      seekSlider.value = pct;
+      miniProgressBar.style.width = `${pct}%`;
+    }
+
+    seekSlider.addEventListener('input', () => {
+      isSeeking = true;
+    });
+    seekSlider.addEventListener('change', () => {
+      const track = getCurrentTrack();
+      const pct = Number(seekSlider.value) / 100;
+      if (track) {
+        if (track.source === 'local' && audioEl.duration) {
+          audioEl.currentTime = pct * audioEl.duration;
+        } else if (track.source === 'youtube' && ytReady && ytPlayer.getDuration) {
+          ytPlayer.seekTo(pct * ytPlayer.getDuration(), true);
+        }
+      }
+      isSeeking = false;
+    });
+
+    // ---------------- UI Rendering ----------------
+
+    function renderPlaylists() {
+      const basePills = [
+        { id: 'all', name: 'All Songs', icon: 'fa-layer-group' },
+        { id: 'favorites', name: 'Favorites', icon: 'fa-heart' },
+      ];
+      const allPills = [
+        ...basePills,
+        ...playlists.map(p => ({ id: p.id, name: p.name, icon: 'fa-list-music' })),
+      ];
+
+      playlistPillsEl.innerHTML = allPills.map(p => {
+        const active = activePlaylistId === p.id;
+        return `
+          <button
+            onclick="selectPlaylist('${p.id}')"
+            class="px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition flex items-center gap-2 shrink-0 ${
+              active
+                ? 'bg-emerald-500 text-black shadow-lg shadow-emerald-900/30'
+                : 'glass text-zinc-300 hover:bg-white/10'
+            }"
+          >
+            <i class="fa-solid ${p.icon}"></i>
+            ${escapeHtml(p.name)}
+          </button>
+        `;
+      }).join('');
+
+      // Active playlist header
+      const currentMeta = allPills.find(p => p.id === activePlaylistId) || basePills[0];
+      activePlaylistTitleEl.textContent = currentMeta.name;
+      const count = getFilteredTracks().length;
+      activePlaylistMetaEl.textContent = `${count} track${count === 1 ? '' : 's'}`;
+
+      if (activePlaylistId !== 'all' && activePlaylistId !== 'favorites') {
+        deletePlaylistBtn.classList.remove('hidden');
+      } else {
+        deletePlaylistBtn.classList.add('hidden');
+      }
+    }
+
+    function renderTracks() {
+      const list = getFilteredTracks();
+      renderPlaylists();
+
+      if (list.length === 0) {
+        trackListEl.innerHTML = '';
+        emptyStateEl.classList.remove('hidden');
+        return;
+      }
+
+      emptyStateEl.classList.add('hidden');
+      trackListEl.innerHTML = list.map((track, idx) => {
+        const isCurrent = track.id === currentTrackId;
+        const isYt = track.source === 'youtube';
+        const thumbHtml = isYt && track.thumbnail
+          ? `<img src="${track.thumbnail}" alt="" onerror="this.style.display='none'" class="w-full h-full object-cover" />`
+          : `<i class="fa-solid ${isYt ? 'fa-play text-red-400' : 'fa-music text-emerald-400'} text-base"></i>`;
+
+        return `
+          <div class="group glass rounded-2xl p-2.5 sm:p-3 flex items-center gap-3 hover:bg-cardHover transition ${
+            isCurrent ? 'ring-1 ring-emerald-500/60 bg-emerald-950/20' : ''
+          }">
+            <!-- Cover / Play Trigger -->
+            <button onclick="playTrack('${track.id}')" class="relative w-12 h-12 rounded-xl bg-zinc-800 overflow-hidden shrink-0 flex items-center justify-center">
+              ${thumbHtml}
+              <div class="absolute inset-0 bg-black/45 flex items-center justify-center ${isCurrent ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'} transition">
+                ${isCurrent && isPlaying
+                  ? `<div class="playing flex items-end gap-[2.5px] h-4"><span class="eq-bar"></span><span class="eq-bar"></span><span class="eq-bar"></span></div>`
+                  : `<i class="fa-solid fa-play text-white text-sm ml-0.5"></i>`
+                }
+              </div>
+            </button>
+
+            <!-- Info -->
+            <button onclick="playTrack('${track.id}')" class="flex-1 min-w-0 text-left">
+              <div class="flex items-center gap-2">
+                <p class="text-sm font-semibold truncate ${isCurrent ? 'text-emerald-400' : 'text-white'}">${escapeHtml(track.title)}</p>
+                <span class="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded shrink-0 ${
+                  isYt ? 'bg-red-500/15 text-red-400' : 'bg-emerald-500/15 text-emerald-400'
+                }">${isYt ? 'YT' : 'Local'}</span>
+              </div>
+              <p class="text-xs text-zinc-400 truncate mt-0.5">${escapeHtml(track.artist || 'Unknown Artist')}</p>
+            </button>
+
+            <!-- Quick Actions -->
+            <div class="flex items-center gap-0.5 shrink-0">
+              <button onclick="toggleFavorite('${track.id}')" class="p-2 text-zinc-400 hover:text-emerald-400 transition active:scale-90" title="Favorite">
+                <i class="${track.favorite ? 'fa-solid text-emerald-400' : 'fa-regular'} fa-heart text-sm"></i>
+              </button>
+              <button onclick="openAssignPlaylist('${track.id}')" class="p-2 text-zinc-400 hover:text-white transition active:scale-90" title="Add to Playlist">
+                <i class="fa-solid fa-list-ul text-xs"></i>
+              </button>
+              <button onclick="deleteTrack('${track.id}')" class="p-2 text-zinc-500 hover:text-red-400 transition active:scale-90" title="Remove Track">
+                <i class="fa-solid fa-trash-can text-xs"></i>
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function updatePlaybackUI() {
+      const track = getCurrentTrack();
+      const playIcon = isPlaying ? 'fa-pause' : 'fa-play';
+
+      miniPlayBtn.innerHTML = `<i class="fa-solid ${playIcon} text-sm ${isPlaying ? '' : 'ml-0.5'}"></i>`;
+      playPauseBtn.innerHTML = `<i class="fa-solid ${playIcon} text-2xl ${isPlaying ? '' : 'ml-1'}"></i>`;
+
+      if (isPlaying) {
+        miniEq.classList.add('playing');
+        npLargeEq.classList.add('playing');
+      } else {
+        miniEq.classList.remove('playing');
+        npLargeEq.classList.remove('playing');
+      }
+
+      if (!track) {
+        miniTitle.textContent = 'Select a track';
+        miniArtist.textContent = 'AuraMusic Player';
+        miniSourceBadge.classList.add('hidden');
+        toggleVideoBtn.classList.add('hidden');
+        npTopSpacer.classList.remove('hidden');
+        return;
+      }
+
+      const isYt = track.source === 'youtube';
+      miniTitle.textContent = track.title;
+      miniArtist.textContent = track.artist || 'Unknown Artist';
+      npTitle.textContent = track.title;
+      npArtist.textContent = track.artist || 'Unknown Artist';
+      npSourceLabel.textContent = isYt ? 'YouTube Sync (No-Cookie)' : 'Local Audio File';
+
+      miniSourceBadge.textContent = isYt ? 'YT' : 'LOCAL';
+      miniSourceBadge.classList.remove('hidden');
+
+      const favIcon = `<i class="${track.favorite ? 'fa-solid text-emerald-400' : 'fa-regular'} fa-heart`;
+      miniFavBtn.innerHTML = `${favIcon} text-base"></i>`;
+      npFavBtn.innerHTML = `${favIcon} text-2xl"></i>`;
+
+      if (isYt && track.thumbnail) {
+        miniCover.innerHTML = `<img src="${track.thumbnail}" class="w-full h-full object-cover" alt="" />`;
+        npCoverArt.innerHTML = `
+          <img src="${track.thumbnail}" class="w-full h-full object-cover opacity-85" alt="" />
+          <div class="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/20 flex items-end justify-center pb-5">
+            <div id="npOverlayEq" class="${isPlaying ? 'playing' : ''} flex items-end gap-1.5 h-7">
+              <span class="eq-bar !w-1.5"></span><span class="eq-bar !w-1.5"></span><span class="eq-bar !w-1.5"></span><span class="eq-bar !w-1.5"></span>
+            </div>
+          </div>
+        `;
+        toggleVideoBtn.classList.remove('hidden');
+        npTopSpacer.classList.add('hidden');
+      } else {
+        miniCover.innerHTML = `<i class="fa-solid fa-music text-emerald-400"></i>`;
+        npCoverArt.innerHTML = `
+          <i class="fa-solid fa-compact-disc text-7xl text-emerald-400/80 mb-3 ${isPlaying ? 'animate-spin' : ''}" style="animation-duration: 6s;"></i>
+          <div class="${isPlaying ? 'playing' : ''} flex items-end gap-1.5 h-7">
+            <span class="eq-bar !w-1.5"></span><span class="eq-bar !w-1.5"></span><span class="eq-bar !w-1.5"></span><span class="eq-bar !w-1.5"></span>
+          </div>
+        `;
+        toggleVideoBtn.classList.add('hidden');
+        npTopSpacer.classList.remove('hidden');
+      }
+
+      // Shuffle & Repeat UI
+      shuffleBtn.classList.toggle('text-emerald-400', isShuffle);
+      shuffleBtn.classList.toggle('text-zinc-400', !isShuffle);
+      repeatBtn.classList.toggle('text-emerald-400', repeatMode !== 'off');
+      repeatBtn.classList.toggle('text-zinc-400', repeatMode === 'off');
+      repeatOneBadge.classList.toggle('hidden', repeatMode !== 'one');
+
+      renderTracks();
+    }
+
+    function updateVideoVisibility() {
+      const track = getCurrentTrack();
+      if (track && track.source === 'youtube' && showVideoPreview) {
+        ytPlayerWrapper.classList.remove('opacity-0', 'pointer-events-none');
+        toggleVideoBtn.innerHTML = '<i class="fa-solid fa-image"></i> Cover';
+      } else {
+        ytPlayerWrapper.classList.add('opacity-0', 'pointer-events-none');
+        toggleVideoBtn.innerHTML = '<i class="fa-solid fa-video"></i> Video';
+      }
+    }
+
+    // ---------------- Actions ----------------
+
+    window.selectPlaylist = function (id) {
+      activePlaylistId = id;
+      renderTracks();
+    };
+
+    window.toggleFavorite = function (id) {
+      const track = tracks.find(t => t.id === id);
+      if (!track) return;
+      track.favorite = !track.favorite;
+      saveData();
+      updatePlaybackUI();
+    };
+
+    window.deleteTrack = function (id) {
+      const track = tracks.find(t => t.id === id);
+      if (!track) return;
+      if (track.blobUrl) URL.revokeObjectURL(track.blobUrl);
+      tracks = tracks.filter(t => t.id !== id);
+      if (currentTrackId === id) {
+        audioEl.pause();
+        stopYtProgressTimer();
+        currentTrackId = null;
+        isPlaying = false;
+      }
+      saveData();
+      updatePlaybackUI();
+      showToast('Track removed from library');
+    };
+
+    window.openAssignPlaylist = function (trackId) {
+      const track = tracks.find(t => t.id === trackId);
+      if (!track) return;
+      assignTargetTrackId = trackId;
+      document.getElementById('assignModalTitle').textContent = `Playlists — ${track.title}`;
+      renderAssignList();
+      document.getElementById('assignPlaylistModal').classList.remove('hidden');
+    };
+
+    function renderAssignList() {
+      const track = tracks.find(t => t.id === assignTargetTrackId);
+      const container = document.getElementById('assignPlaylistList');
+      if (!track || playlists.length === 0) {
+        container.innerHTML = `<p class="text-xs text-zinc-400 text-center py-4">No custom playlists yet. Create one first!</p>`;
+        return;
+      }
+      container.innerHTML = playlists.map(p => {
+        const included = Array.isArray(track.playlists) && track.playlists.includes(p.id);
+        return `
+          <button onclick="toggleTrackInPlaylist('${p.id}')" class="w-full px-4 py-3 rounded-xl flex items-center justify-between text-sm transition ${
+            included ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-white/5 text-zinc-200 hover:bg-white/10'
+          }">
+            <span class="truncate font-medium">${escapeHtml(p.name)}</span>
+            <i class="fa-solid ${included ? 'fa-circle-check text-emerald-400' : 'fa-circle-plus text-zinc-400'}"></i>
+          </button>
+        `;
+      }).join('');
+    }
+
+    window.toggleTrackInPlaylist = function (playlistId) {
+      const track = tracks.find(t => t.id === assignTargetTrackId);
+      if (!track) return;
+      if (!Array.isArray(track.playlists)) track.playlists = [];
+      if (track.playlists.includes(playlistId)) {
+        track.playlists = track.playlists.filter(id => id !== playlistId);
+      } else {
+        track.playlists.push(playlistId);
+      }
+      saveData();
+      renderAssignList();
+      renderTracks();
+    };
+
+    // ---------------- Modal Controls & Event Listeners ----------------
+
+    window.openAddModal = function () {
+      document.getElementById('addMusicModal').classList.remove('hidden');
+    };
+
+    document.getElementById('openAddModalBtn').addEventListener('click', openAddModal);
+    document.getElementById('closeAddModalBtn').addEventListener('click', () => {
+      document.getElementById('addMusicModal').classList.add('hidden');
+    });
+
+    const tabYouTube = document.getElementById('tabYouTube');
+    const tabLocal = document.getElementById('tabLocal');
+    const youtubeForm = document.getElementById('youtubeForm');
+    const localForm = document.getElementById('localForm');
+
+    tabYouTube.addEventListener('click', () => {
+      tabYouTube.className = 'py-2.5 rounded-xl text-sm font-semibold bg-emerald-500 text-black transition flex items-center justify-center gap-2';
+      tabLocal.className = 'py-2.5 rounded-xl text-sm font-semibold text-zinc-300 hover:text-white transition flex items-center justify-center gap-2';
+      youtubeForm.classList.remove('hidden');
+      localForm.classList.add('hidden');
+    });
+
+    tabLocal.addEventListener('click', () => {
+      tabLocal.className = 'py-2.5 rounded-xl text-sm font-semibold bg-emerald-500 text-black transition flex items-center justify-center gap-2';
+      tabYouTube.className = 'py-2.5 rounded-xl text-sm font-semibold text-zinc-300 hover:text-white transition flex items-center justify-center gap-2';
+      localForm.classList.remove('hidden');
+      youtubeForm.classList.add('hidden');
+    });
+
+    // Add YouTube Track
+    youtubeForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const rawUrl = document.getElementById('ytUrlInput').value;
+      const title = document.getElementById('ytTitleInput').value.trim();
+      const artist = document.getElementById('ytArtistInput').value.trim() || 'YouTube Sync';
+      const videoId = extractYouTubeId(rawUrl);
+
+      if (!videoId) {
+        showToast('Please enter a valid YouTube link or 11-character Video ID.', 'error');
+        return;
+      }
+
+      const newTrack = {
+        id: 'yt_' + Date.now(),
+        title,
+        artist,
+        source: 'youtube',
+        youtubeId: videoId,
+        thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+        favorite: false,
+        playlists: activePlaylistId !== 'all' && activePlaylistId !== 'favorites' ? [activePlaylistId] : [],
+        addedAt: Date.now(),
+      };
+
+      tracks.unshift(newTrack);
+      saveData();
+      youtubeForm.reset();
+      document.getElementById('addMusicModal').classList.add('hidden');
+      renderTracks();
+      playTrack(newTrack.id);
+      showToast('YouTube track added & synced!');
+    });
+
+    // Add Local Audio Files
+    document.getElementById('localFileInput').addEventListener('change', (e) => {
+      const files = Array.from(e.target.files || []);
+      if (files.length === 0) return;
+
+      let firstNewId = null;
+      files.forEach((file, index) => {
+        const cleanName = file.name.replace(/\.[^/.]+$/, '');
+        const blobUrl = URL.createObjectURL(file);
+        const newTrack = {
+          id: `local_${Date.now()}_${index}`,
+          title: cleanName,
+          artist: 'Local Device File',
+          source: 'local',
+          blobUrl,
+          favorite: false,
+          playlists: activePlaylistId !== 'all' && activePlaylistId !== 'favorites' ? [activePlaylistId] : [],
+          addedAt: Date.now(),
+        };
+        if (index === 0) firstNewId = newTrack.id;
+        tracks.unshift(newTrack);
+      });
+
+      e.target.value = '';
+      document.getElementById('addMusicModal').classList.add('hidden');
+      renderTracks();
+      if (firstNewId) playTrack(firstNewId);
+      showToast(`Added ${files.length} local audio file${files.length > 1 ? 's' : ''}!`);
+    });
+
+    // Playlist Creation
+    document.getElementById('newPlaylistBtn').addEventListener('click', () => {
+      document.getElementById('newPlaylistModal').classList.remove('hidden');
+    });
+    document.getElementById('closePlaylistModalBtn').addEventListener('click', () => {
+      document.getElementById('newPlaylistModal').classList.add('hidden');
+    });
+    document.getElementById('createPlaylistForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = document.getElementById('playlistNameInput').value.trim();
+      if (!name) return;
+      const newPl = { id: 'pl_' + Date.now(), name };
+      playlists.push(newPl);
+      activePlaylistId = newPl.id;
+      saveData();
+      e.target.reset();
+      document.getElementById('newPlaylistModal').classList.add('hidden');
+      renderTracks();
+      showToast(`Playlist "${name}" created!`);
+    });
+
+    deletePlaylistBtn.addEventListener('click', () => {
+      if (activePlaylistId === 'all' || activePlaylistId === 'favorites') return;
+      const pl = playlists.find(p => p.id === activePlaylistId);
+      playlists = playlists.filter(p => p.id !== activePlaylistId);
+      tracks.forEach(t => {
+        if (Array.isArray(t.playlists)) {
+          t.playlists = t.playlists.filter(id => id !== activePlaylistId);
+        }
+      });
+      activePlaylistId = 'all';
+      saveData();
+      renderTracks();
+      showToast(`Deleted playlist "${pl ? pl.name : ''}"`);
+    });
+
+    document.getElementById('closeAssignModalBtn').addEventListener('click', () => {
+      document.getElementById('assignPlaylistModal').classList.add('hidden');
+    });
+
+    // Search
+    searchInput.addEventListener('input', (e) => {
+      searchQuery = e.target.value;
+      clearSearchBtn.classList.toggle('hidden', !searchQuery);
+      renderTracks();
+    });
+    clearSearchBtn.addEventListener('click', () => {
+      searchQuery = '';
+      searchInput.value = '';
+      clearSearchBtn.classList.add('hidden');
+      renderTracks();
+    });
+
+    // Playback Button Bindings
+    miniPlayBtn.addEventListener('click', togglePlayPause);
+    playPauseBtn.addEventListener('click', togglePlayPause);
+    miniNextBtn.addEventListener('click', playNext);
+    nextBtn.addEventListener('click', playNext);
+    prevBtn.addEventListener('click', playPrev);
+
+    miniFavBtn.addEventListener('click', () => { if (currentTrackId) toggleFavorite(currentTrackId); });
+    npFavBtn.addEventListener('click', () => { if (currentTrackId) toggleFavorite(currentTrackId); });
+
+    shuffleBtn.addEventListener('click', () => {
+      isShuffle = !isShuffle;
+      updatePlaybackUI();
+      showToast(isShuffle ? 'Shuffle On' : 'Shuffle Off');
+    });
+
+    repeatBtn.addEventListener('click', () => {
+      if (repeatMode === 'off') repeatMode = 'all';
+      else if (repeatMode === 'all') repeatMode = 'one';
+      else repeatMode = 'off';
+      updatePlaybackUI();
+      showToast(`Repeat: ${repeatMode.toUpperCase()}`);
+    });
+
+    document.getElementById('shufflePlayBtn').addEventListener('click', () => {
+      const list = getFilteredTracks();
+      if (list.length === 0) {
+        openAddModal();
+        return;
+      }
+      isShuffle = true;
+      const pick = list[Math.floor(Math.random() * list.length)];
+      playTrack(pick.id);
+    });
+
+    volumeSlider.addEventListener('input', (e) => {
+      volume = Number(e.target.value);
+      isMuted = volume === 0;
+      localStorage.setItem(STORAGE_KEY_VOLUME, String(volume));
+      applyVolume();
+    });
+
+    muteBtn.addEventListener('click', () => {
+      isMuted = !isMuted;
+      applyVolume();
+    });
+
+    toggleVideoBtn.addEventListener('click', () => {
+      showVideoPreview = !showVideoPreview;
+      updateVideoVisibility();
+    });
+
+    document.getElementById('npAddToPlaylistBtn').addEventListener('click', () => {
+      if (currentTrackId) openAssignPlaylist(currentTrackId);
+    });
+
+    // Expand / Collapse Now Playing Modal
+    document.getElementById('expandPlayerTrigger').addEventListener('click', () => {
+      nowPlayingModal.classList.remove('closed');
+      nowPlayingModal.classList.add('open');
+    });
+    document.getElementById('closeNowPlayingBtn').addEventListener('click', () => {
+      nowPlayingModal.classList.remove('open');
+      nowPlayingModal.classList.add('closed');
+    });
+
+    // Initialize App
+    loadData();
+    renderTracks();
+    updatePlaybackUI();
+  </script>
+</body>
+</html>
